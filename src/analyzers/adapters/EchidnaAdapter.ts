@@ -164,55 +164,63 @@ function buildEchidnaConfig(options: EchidnaOptions): string {
 function parseEchidnaOutput(output: string, contractPath: string, warnings: string[]): Finding[] {
   const findings: Finding[] = [];
 
-  try {
-    // Try JSON parsing first
-    const parsed = JSON.parse(output);
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (item.status === "failed" || item.passed === false) {
-          findings.push({
-            id: `echidna-${item.name ?? "property"}-violated`,
-            title: `Property Violated: ${item.name ?? "unknown"}`,
-            severity: Severity.HIGH,
-            description:
-              `Echidna found a sequence of transactions that violates the property "${item.name}". ` +
-              `This indicates a real bug in the contract's invariants.`,
-            location: { file: contractPath, lines: [0, 0] },
-            recommendation:
-              "Review the failing property and the call sequence that triggers it. " +
-              "Fix the underlying logic that allows the invariant to be violated.",
-            detector: "echidna",
-            confidence: "high",
-            references: ["https://github.com/crytic/echidna"],
-          });
+  const addFinding = (name: string): void => {
+    const id = `echidna-${name}-violated`;
+    if (findings.some((f) => f.id === id)) return;
+    findings.push({
+      id,
+      title: `Property Violated: ${name}`,
+      severity: Severity.HIGH,
+      description:
+        `Echidna found a call sequence that violates property "${name}". ` +
+        "This indicates a real bug in the contract's invariants.",
+      location: { file: contractPath, lines: [0, 0] },
+      recommendation:
+        "Review the failing property and the minimal reproducing call sequence Echidna reported, " +
+        "then fix the logic that allows the invariant to be violated.",
+      detector: "echidna",
+      confidence: "high",
+      references: ["https://github.com/crytic/echidna"],
+    });
+  };
+
+  // `echidna --format json` prints a human-readable log BEFORE the JSON, so JSON.parse(stdout)
+  // throws. Isolate the JSON (first { or [) and read its `tests` array. A broken property /
+  // assertion is reported with status "solved" (or "failed"); a holding one is "passed".
+  const jsonStart = output.search(/[[{]/);
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(output.slice(jsonStart));
+      const tests: Array<Record<string, unknown>> = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray((parsed as { tests?: unknown })?.tests)
+          ? ((parsed as { tests: Array<Record<string, unknown>> }).tests)
+          : [];
+      for (const t of tests) {
+        const st = String(t?.status ?? "").toLowerCase();
+        if (st === "solved" || st === "failed" || t?.passed === false) {
+          addFinding(String(t?.name ?? t?.testName ?? "property"));
         }
       }
+    } catch {
+      // fall through to text parsing
     }
-  } catch {
-    // Fallback: parse text output for failed properties
-    const failedPattern = /FAILED!\s+(\w+)/g;
-    let match;
-    while ((match = failedPattern.exec(output)) !== null) {
-      findings.push({
-        id: `echidna-${match[1]}-violated`,
-        title: `Property Violated: ${match[1]}`,
-        severity: Severity.HIGH,
-        description:
-          `Echidna found a call sequence that violates property "${match[1]}". ` +
-          "Review the shrunk call sequence in the output.",
-        location: { file: contractPath, lines: [0, 0] },
-        recommendation:
-          "Fix the logic that allows this property to be violated. " +
-          "Review the minimal reproducing call sequence provided by Echidna.",
-        detector: "echidna",
-        confidence: "high",
-        references: ["https://github.com/crytic/echidna"],
-      });
-    }
+  }
 
-    if (findings.length === 0 && output.length > 0) {
-      warnings.push("Could not parse Echidna output — check raw output for results");
+  // Text fallback (echidna 2.3.x): "echidna_x: failed!💥" or "Test echidna_x falsified!".
+  if (findings.length === 0) {
+    let m: RegExpExecArray | null;
+    for (const re of [/(\w+):\s*failed!/gi, /Test\s+(\w+)\s+falsified/gi]) {
+      while ((m = re.exec(output)) !== null) addFinding(m[1]);
     }
+  }
+
+  if (
+    findings.length === 0 &&
+    output.length > 0 &&
+    !/(passed!|tests? passed|\bpassing\b)/i.test(output)
+  ) {
+    warnings.push("Could not parse Echidna output — check raw output for results");
   }
 
   return findings;
