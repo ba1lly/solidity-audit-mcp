@@ -211,7 +211,10 @@ function parseEchidnaOutput(output: string, contractPath: string, warnings: stri
   if (findings.length === 0) {
     let m: RegExpExecArray | null;
     for (const re of [/(\w+):\s*failed!/gi, /Test\s+(\w+)\s+falsified/gi]) {
-      while ((m = re.exec(output)) !== null) addFinding(m[1]);
+      while ((m = re.exec(output)) !== null) {
+        const n = m[1];
+        if (n) addFinding(n);
+      }
     }
   }
 
