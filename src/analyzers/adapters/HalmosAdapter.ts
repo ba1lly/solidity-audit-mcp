@@ -146,7 +146,8 @@ function buildHalmosArgs(options: HalmosOptions): string[] {
   }
 
   if (options.solverTimeout !== undefined) {
-    args.push("--solver-timeout", String(options.solverTimeout));
+    // halmos >=0.3 split --solver-timeout into per-phase flags; the bare flag is ambiguous.
+    args.push("--solver-timeout-assertion", String(options.solverTimeout));
   }
 
   if (options.contractName) {
@@ -160,6 +161,8 @@ function buildHalmosArgs(options: HalmosOptions): string[] {
 }
 
 function parseHalmosOutput(output: string, contractPath: string, warnings: string[]): Finding[] {
+  // halmos emits ANSI colour codes even when piped — strip them so [FAIL]/check_ patterns match.
+  output = output.replace(/\x1b\[[0-9;]*m/g, "");
   const findings: Finding[] = [];
 
   // Match lines like: [FAIL] check_functionName() (counterexample: ...)

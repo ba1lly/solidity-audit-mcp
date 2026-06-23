@@ -9,7 +9,7 @@
  *   or use Docker: ghcr.io/crytic/echidna/echidna
  */
 
-import { dirname, basename, join } from "node:path";
+import { dirname, join } from "node:path";
 import { writeFile, unlink } from "node:fs/promises";
 import { BaseAnalyzer } from "../IAnalyzer.js";
 import type {
@@ -100,17 +100,12 @@ export class EchidnaAdapter extends BaseAnalyzer<EchidnaOptions> {
     await writeFile(configPath, config, "utf-8");
 
     try {
-      const contractName = options.contractName ?? basename(input.contractPath, ".sol");
-
-      const args = [
-        input.contractPath,
-        "--contract",
-        contractName,
-        "--config",
-        configPath,
-        "--format",
-        "json",
-      ];
+      // Only pass --contract when an explicit name is given. Deriving it from the filename
+      // (e.g. "solution" for solution.sol) makes echidna fail when the contract is named otherwise.
+      const args = [input.contractPath, "--config", configPath, "--format", "json"];
+      if (options.contractName) {
+        args.splice(1, 0, "--contract", options.contractName);
+      }
 
       const result = await executeCommand("echidna", args, {
         cwd: input.projectRoot,

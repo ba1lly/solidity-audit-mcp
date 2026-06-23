@@ -225,11 +225,10 @@ function parseAderynResults(output: AderynOutput): Finding[] {
     }
   }
 
-  const totalIssues =
-    output.issue_count.high +
-    output.issue_count.medium +
-    output.issue_count.low +
-    output.issue_count.nc;
+  const ic = output.issue_count;
+  const totalIssues = ic
+    ? (ic.high ?? 0) + (ic.medium ?? 0) + (ic.low ?? 0) + (ic.nc ?? 0)
+    : findings.length;
 
   logger.info(`[aderyn] Found ${totalIssues} issues (${findings.length} findings after grouping)`);
 
